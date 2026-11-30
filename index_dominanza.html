@@ -129,6 +129,10 @@ ol.steps { margin: 0; padding-left: 1.3rem; display: grid; gap: 6px; }
 .scale .tip { position: absolute; left: 0; right: 0; top: 2rem; z-index: 20; box-shadow: 0 8px 24px rgba(0, 0, 0, .28); }
 /* Questionari: una pagina per questionario, ogni item con la sua riga di risposte */
 ol.q-item { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; counter-reset: qi; }
+.an-campo { width: 100%; font: inherit; font-size: 1rem; padding: 10px 12px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; }
+.an-campo:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.an-altro { display: grid; gap: 6px; margin-top: 4px; }
+.an-altro[hidden] { display: none; }
 .q-riga { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; counter-increment: qi; }
 .q-riga.manca { border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 30%, transparent); }
 .q-testo { font-size: 1rem; line-height: 1.45; }
@@ -2201,7 +2205,7 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
       <p class="eyebrow">Studio sulle emozioni · Università di Pisa</p>
       <h1>Come ti fa sentire questa storia?</h1>
       <p class="lead">Grazie per aver accettato di partecipare. Lo studio riguarda le emozioni che proviamo leggendo brevi storie.</p>
-      <p class="lead">Per prima cosa ti chiederemo di compilare tre brevi <b>questionari anonimi</b>, uno per pagina. Subito dopo ti spiegheremo come funziona lo studio.</p>
+      <p class="lead">Per prima cosa ti chiederemo la tua <b>età</b> e il tuo <b>genere</b>, poi di compilare tre brevi <b>questionari anonimi</b>, uno per pagina. Subito dopo ti spiegheremo come funziona lo studio.</p>
     </header>
 
     <section class="block riprendi" id="riprendi" hidden>
@@ -2216,6 +2220,37 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
       <span class="note" id="pool-info"></span>
     </div>
 
+  </div>
+
+  <!-- 1-bis. DATI ANAGRAFICI: età e genere (prima dei questionari) -->
+  <div id="s-anagrafica" class="wrap" style="padding:0" hidden>
+    <header class="block" style="display:grid;gap:10px">
+      <p class="eyebrow">Prima di cominciare</p>
+      <h2>Qualche informazione su di te</h2>
+      <p class="lead">Due brevi domande. Le risposte sono anonime e servono solo per l'analisi dei dati.</p>
+    </header>
+    <ol class="q-item" style="margin-top:0">
+      <li class="q-riga" id="an-eta-box">
+        <p class="q-testo"><label for="an-eta">Quanti anni hai?</label></p>
+        <input class="an-campo" id="an-eta" type="number" inputmode="numeric" min="1" max="120" step="1" autocomplete="off" placeholder="Età in anni">
+      </li>
+      <li class="q-riga" id="an-gen-box">
+        <p class="q-testo" id="an-gen-t">Qual è il tuo genere?</p>
+        <div class="q-opts" role="radiogroup" aria-labelledby="an-gen-t" style="--n:3">
+          <input type="radio" name="an-gen" id="an-gen-m" value="maschio"><label for="an-gen-m"><span>Maschio</span></label>
+          <input type="radio" name="an-gen" id="an-gen-f" value="femmina"><label for="an-gen-f"><span>Femmina</span></label>
+          <input type="radio" name="an-gen" id="an-gen-a" value="altro"><label for="an-gen-a"><span>Altro</span></label>
+        </div>
+        <div class="an-altro" id="an-altro" hidden>
+          <label for="an-altro-testo" class="note">Se vuoi, specifica il genere (facoltativo)</label>
+          <input class="an-campo" id="an-altro-testo" type="text" maxlength="60" autocomplete="off" placeholder="Facoltativo">
+        </div>
+      </li>
+    </ol>
+    <div class="row">
+      <button class="btn" id="b-an-avanti" type="button">Avanti</button>
+      <span class="note" id="an-msg"></span>
+    </div>
   </div>
 
   <!-- 1a. QUESTIONARI (PANAS, STAI-Y1, BSI-18): una pagina per questionario -->
@@ -2741,7 +2776,7 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
   });
 
   function show(screen) {
-    for (const s of ["s-intro", "s-quest", "s-quest-fine", "s-story", "s-prova", "s-avviso", "s-pausa", "s-end"]) $(s).hidden = s !== screen;
+    for (const s of ["s-intro", "s-anagrafica", "s-quest", "s-quest-fine", "s-story", "s-prova", "s-avviso", "s-pausa", "s-end"]) $(s).hidden = s !== screen;
     adattaSchermo();
     window.scrollTo({ top: 0 });
   }
@@ -3040,6 +3075,53 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
     sessione.inizio = new Date().toISOString();
     coda = []; nLotto = 0; umoreInviato = 0;
     statoQ();
+    mostraAnagrafica();
+  }
+
+  // ---------- dati anagrafici: età e genere (prima dei questionari) ----------
+  // La pagina compare dopo "Compila i questionari". Età e genere (maschio / femmina / altro, con specifica
+  // facoltativa) partono con il primo lotto (campo "anagrafica") e finiscono nel foglio "anagrafica".
+  function datiAn() {
+    return sessione.anagrafica || (sessione.anagrafica = { eta: "", genere: "", genere_altro: "" });
+  }
+  function aggiornaAltro() {
+    $("an-altro").hidden = datiAn().genere !== "altro";
+  }
+  function mostraAnagrafica() {
+    show("s-anagrafica");
+    const d = datiAn();
+    $("an-eta").value = d.eta;
+    document.querySelectorAll('input[name="an-gen"]').forEach(r => { r.checked = r.value === d.genere; });
+    $("an-altro-testo").value = d.genere_altro || "";
+    aggiornaAltro();
+    $("an-msg").textContent = "";
+    inizioPagina("anagrafica");
+    fase_ = "anagrafica"; salvaStato();
+  }
+  $("an-eta").addEventListener("input", e => {
+    datiAn().eta = e.target.value; $("an-eta-box").classList.remove("manca"); salvaStato();
+  });
+  document.querySelectorAll('input[name="an-gen"]').forEach(r => r.addEventListener("change", e => {
+    datiAn().genere = e.target.value; $("an-gen-box").classList.remove("manca"); aggiornaAltro(); salvaStato();
+  }));
+  $("an-altro-testo").addEventListener("input", e => { datiAn().genere_altro = e.target.value; salvaStato(); });
+  $("b-an-avanti").addEventListener("click", () => {
+    const d = datiAn(), eta = Number(String(d.eta).trim());
+    const etaOk = String(d.eta).trim() !== "" && Number.isInteger(eta) && eta >= 1 && eta <= 120;
+    $("an-eta-box").classList.toggle("manca", !etaOk);
+    $("an-gen-box").classList.toggle("manca", !d.genere);
+    if (!etaOk || !d.genere) {
+      $("an-msg").textContent = !etaOk ? "Scrivi la tua età (un numero intero)." : "Scegli una risposta per il genere.";
+      (!etaOk ? $("an-eta-box") : $("an-gen-box")).scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    finePagina("anagrafica");
+    const a = sessione.attesa || (sessione.attesa = { questionari: [], pagine: [] });
+    a.anagrafica = { eta: eta, genere: d.genere, genere_altro: d.genere === "altro" ? String(d.genere_altro || "").trim().slice(0, 60) : "" };
+    salvaStato();
+    proseguiQuestionari();
+  });
+  function proseguiQuestionari() {
     if (QUEST.length) mostraQuestionario(); else fineQuestionari();
   }
 
@@ -3236,15 +3318,17 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
     a.pagine.push(...(pagine || []));
     // limiti di Code.gs per lotto: 10 questionari, 20 pagine, 50 stati d'animo; il resto va nel lotto dopo
     const quest = a.questionari.splice(0, 8), pag = a.pagine.splice(0, 15);
+    const anag = a.anagrafica || null; a.anagrafica = null;
     const umore = sessione.umore.slice(umoreInviato, umoreInviato + 40);
-    if (!risposte.length && !umore.length && !quest.length && !pag.length) return;   // niente da inviare: nessun lotto vuoto
+    if (!risposte.length && !umore.length && !quest.length && !pag.length && !anag) return;   // niente da inviare: nessun lotto vuoto
     nLotto++;
     coda.push({
       lotto: sessione.id + "-" + nLotto,
       risposte: risposte,
       umore: umore,
       questionari: quest,
-      pagine: pag
+      pagine: pag,
+      anagrafica: anag
     });
     umoreInviato += umore.length;
     salvaStato();
@@ -3269,6 +3353,7 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
     sessione: sessione.id, inizio: sessione.inizio, fine: sessione.fine || "",
     user_agent: navigator.userAgent, versione: VERSIONE,
     risposte: l.risposte, umore: l.umore, questionari: l.questionari || [], pagine: l.pagine || [],
+    anagrafica: l.anagrafica || null,
     feedback: l.feedback || ""
   });
   async function inviaLotto(l) {
@@ -3751,7 +3836,7 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
     try {
       const st = JSON.parse(localStorage.getItem(CHIAVE_STATO));
       if (st && st.sessione && Array.isArray(st.sessione.storie) &&
-          (st.sessione.storie.length || st.fase === "questionari" || st.fase === "dopo_questionari")) return st;
+          (st.sessione.storie.length || st.fase === "anagrafica" || st.fase === "questionari" || st.fase === "dopo_questionari")) return st;
     } catch (e) {}
     return null;
   }
@@ -3762,7 +3847,8 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
     coda = st.coda || []; nLotto = st.nLotto || 0; umoreInviato = st.umoreInviato || 0;
     inviaCoda();                                     // eventuali risposte rimaste da inviare
     const n = sessione.storie.length;
-    if (st.fase === "questionari") { if (statoQ().qidx < QUEST.length) mostraQuestionario(); else fineQuestionari(); }
+    if (st.fase === "anagrafica") mostraAnagrafica();
+    else if (st.fase === "questionari") { if (statoQ().qidx < QUEST.length) mostraQuestionario(); else fineQuestionari(); }
     else if (st.fase === "dopo_questionari") fineQuestionari();
     else if (st.fase === "fine") { show("s-end"); mostraProfilo(); tentaSalvataggio(); }
     else if (st.fase === "pausa") avviaPausa();      // la pausa riparte da capo (20 s)
@@ -3777,7 +3863,8 @@ textarea.dump { width: 100%; min-height: 9rem; font: .8rem/1.4 var(--font-mono);
     if (stato0.fase === "fine") riprendi(stato0);    // finita ma non ancora tutta inviata
     else {
       const n = stato0.sessione.storie.length;
-      $("riprendi-dove").textContent = stato0.fase === "questionari"
+      $("riprendi-dove").textContent = stato0.fase === "anagrafica" ? "Stavi compilando età e genere."
+        : stato0.fase === "questionari"
         ? "Stavi compilando i questionari (" + Math.min((stato0.sessione.questionari || {}).qidx + 1 || 1, QUEST.length) + " di " + QUEST.length + ")."
         : stato0.fase === "dopo_questionari" ? "Hai completato i questionari: puoi iniziare lo studio."
         : stato0.fase === "frase"

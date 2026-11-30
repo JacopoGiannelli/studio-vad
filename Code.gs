@@ -1,6 +1,6 @@
 /**
  * Apps Script che riceve le risposte della web app VAD e le scrive nel Google Sheet.
- * Versione del codice: v11 (come v10 + foglio "feedback" con il commento facoltativo della schermata finale). Storia: v10 (90 storie in 6 gruppi, DUE scale (valenza e arousal) o TRE con la dominanza (versione "testi_dom"),
+ * Versione del codice: v12 (come v11 + foglio "anagrafica" con età e genere, pagina prima dei questionari). v11 (come v10 + foglio "feedback" con il commento facoltativo della schermata finale). Storia: v10 (90 storie in 6 gruppi, DUE scale (valenza e arousal) o TRE con la dominanza (versione "testi_dom"),
  * senza dominanza; voto modificabile finché non sono state date entrambe le risposte, con conteggio
  * e istanti dei cambi di voto; tempi per voto e ordine dei voti, tempo totale per storia,
  * questionari PANAS / STAI / BSI-18, tempo sulle pagine e tempo totale; lotti per storia, tempi_storie aggiornato una volta per lotto; colonne della dominanza in fondo a risposte e umore) – v10.
@@ -72,7 +72,7 @@
  * Versione: Nuova versione → Distribuisci (l'URL /exec resta lo stesso).
  */
 
-const VERSIONE_CODICE = "v11";
+const VERSIONE_CODICE = "v12";
 
 // ID del Google Sheet "Risposte studio VAD" (la parte dell'indirizzo tra /d/ e /edit).
 // Serve se lo script NON è stato creato da Estensioni → Apps Script dentro il foglio:
@@ -136,6 +136,12 @@ const INTESTAZIONE_PAGINE = [
 // Commento facoltativo lasciato dal partecipante nella schermata finale (anonimo): una riga per commento
 const NOME_FOGLIO_FEEDBACK = "feedback";
 const INTESTAZIONE_FEEDBACK = ["ricevuto", "sessione", "commento", "user_agent", "versione"];
+
+// Dati anagrafici (pagina prima dei questionari): età, genere (maschio / femmina / altro) e, solo se la persona
+// ha scelto "altro" e vuole, la specifica del genere (testo libero, facoltativo). Una riga per partecipante.
+const NOME_FOGLIO_ANAGRAFICA = "anagrafica";
+const INTESTAZIONE_ANAGRAFICA = ["ricevuto", "sessione", "eta", "genere", "genere_specifica", "user_agent", "versione"];
+const GENERI_AMMESSI = ["maschio", "femmina", "altro"];
 
 // Il Google Sheet: quello a cui è collegato lo script, altrimenti quello con ID_FOGLIO.
 function ss_() {
@@ -243,7 +249,7 @@ function ora_(iso) {
 //  - colonne numeriche → numero semplice (pausa_s con un decimale)
 //  - tutte le altre → testo (le stringhe ISO e gli id non vengono più trasformati in date o numeri)
 const FORMATO_DATAORA = "dd/MM/yyyy HH:mm:ss";
-const RE_NUMERICHE = /^(ordine_storia|gruppo|tipo_storia|n_frase|valenza|arousal|dominanza|rt_.*_ms|n_cambi_.*|n_info|pagina_nascosta|durata_ms|tentativo|n_item|n_frasi_votate|tempo_.*_ms|righe|righe_umore|item_.*)$/;
+const RE_NUMERICHE = /^(ordine_storia|gruppo|tipo_storia|n_frase|valenza|arousal|dominanza|rt_.*_ms|n_cambi_.*|n_info|pagina_nascosta|durata_ms|tentativo|n_item|eta|n_frasi_votate|tempo_.*_ms|righe|righe_umore|item_.*)$/;
 function formatoColonna_(nome) {
   if (nome === "ricevuto" || nome === "aggiornato") return FORMATO_DATAORA;
   if (nome === "pausa_s") return "0.0";
@@ -373,8 +379,16 @@ function doPost(e) {
     if (umore.length > 50) throw new Error("formato non valido (umore)");
     if (questionari.length > 10) throw new Error("formato non valido (questionari)");
     if (pagine.length > 20) throw new Error("formato non valido (pagine)");
+    let anagrafica = null;
+    if (d.anagrafica && typeof d.anagrafica === "object") {
+      const eta = Number(d.anagrafica.eta), genere = String(d.anagrafica.genere || "").toLowerCase();
+      if (!Number.isInteger(eta) || eta < 1 || eta > 120) throw new Error("età non valida");
+      if (GENERI_AMMESSI.indexOf(genere) === -1) throw new Error("genere non valido");
+      anagrafica = { eta: eta, genere: genere,
+                     specifica: genere === "altro" ? testo_(String(d.anagrafica.genere_altro || "").trim(), 60) : "" };
+    }
     const commento = testo_(typeof d.feedback === "string" ? d.feedback.trim() : "", 1500);
-    if (risposte.length === 0 && umore.length === 0 && questionari.length === 0 && pagine.length === 0 && !commento) throw new Error("lotto vuoto");
+    if (risposte.length === 0 && umore.length === 0 && questionari.length === 0 && pagine.length === 0 && !commento && !anagrafica) throw new Error("lotto vuoto");
 
     // lotto già ricevuto? allora è un doppio invio: si conferma senza riscrivere
     const lotto = testo_(d.lotto, 100);
@@ -446,6 +460,11 @@ function doPost(e) {
 
     if (righe.length) scrivi_(foglio_(NOME_FOGLIO, INTESTAZIONE), righe, INTESTAZIONE);
     if (righePagine.length) scrivi_(foglio_(NOME_FOGLIO_PAGINE, INTESTAZIONE_PAGINE), righePagine, INTESTAZIONE_PAGINE);
+    if (anagrafica) {
+      scrivi_(foglio_(NOME_FOGLIO_ANAGRAFICA, INTESTAZIONE_ANAGRAFICA),
+              [[ora, sessione, anagrafica.eta, anagrafica.genere, anagrafica.specifica, testo_(d.user_agent, 300), testo_(d.versione || "testi", 20)]],
+              INTESTAZIONE_ANAGRAFICA);
+    }
     if (commento) {
       scrivi_(foglio_(NOME_FOGLIO_FEEDBACK, INTESTAZIONE_FEEDBACK),
               [[ora, sessione, commento, testo_(d.user_agent, 300), testo_(d.versione || "testi", 20)]], INTESTAZIONE_FEEDBACK);
@@ -507,7 +526,7 @@ function doGet() {
     foglio = ss.getName();
     const voti = ss.getSheets().map(function (sh) { return sh.getName(); })
                    .filter(function (n) { return n.indexOf(PREFISSO_VOTI) === 0; });
-    [NOME_FOGLIO, NOME_FOGLIO_UMORE, NOME_FOGLIO_TEMPI, NOME_FOGLIO_PAGINE, NOME_FOGLIO_QUEST, NOME_FOGLIO_FEEDBACK].concat(voti, [NOME_FOGLIO_LOTTI])
+    [NOME_FOGLIO, NOME_FOGLIO_ANAGRAFICA, NOME_FOGLIO_UMORE, NOME_FOGLIO_TEMPI, NOME_FOGLIO_PAGINE, NOME_FOGLIO_QUEST, NOME_FOGLIO_FEEDBACK].concat(voti, [NOME_FOGLIO_LOTTI])
       .forEach(function (n) {
         const sh = ss.getSheetByName(n);
         righe[n] = sh ? Math.max(sh.getLastRow() - 1, 0) : "non ancora creato";
